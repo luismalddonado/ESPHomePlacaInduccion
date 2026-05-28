@@ -5,15 +5,14 @@ esphome:
     priority: -100
     then:
       - lambda: |-
-          id(pequenya_locked) = true;
-          id(mediana_locked) = true;
-          id(grande_locked) = true;
+          id(plates_locked) = true;
+          id(pequenya_confirmed_intensity) = 0;
+          id(mediana_confirmed_intensity) = 0;
+          id(grande_confirmed_intensity) = 0;
           id(intensity_pequenya).publish_state(0);
           id(intensity_mediana).publish_state(0);
           id(intensity_grande).publish_state(0);
-          id(pequenya_unlock_switch).publish_state(false);
-          id(mediana_unlock_switch).publish_state(false);
-          id(grande_unlock_switch).publish_state(false);
+          id(lock_switch).publish_state(true);
 
 esp32:
   board: esp32dev
@@ -27,6 +26,8 @@ substitutions:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  ap:
+    ssid: "ESPHome Placa AP"
 
 captive_portal:
 
@@ -61,15 +62,7 @@ globals:
   - id: sensor_polling_interval
     type: int
     initial_value: '10000' # 10s in ms
-  - id: pequenya_locked
-    type: bool
-    initial_value: 'true'
-    restore_value: false
-  - id: mediana_locked
-    type: bool
-    initial_value: 'true'
-    restore_value: false
-  - id: grande_locked
+  - id: plates_locked
     type: bool
     initial_value: 'true'
     restore_value: false
@@ -167,28 +160,22 @@ text_sensor:
     update_interval: 60s
 
 script:
-  - id: lock_timeout_pequenya
+  - id: lock_timeout
     mode: restart
     then:
       - delay: 30s
-      - logger.log: "Lock timeout expired for Placa Pequenya. Locking..."
-      - switch.turn_off: pequenya_unlock_switch
+      - logger.log: "Lock timeout expired. Locking all plates..."
+      - switch.turn_on: lock_switch
 
-  - id: lock_timeout_mediana
-    mode: restart
-    then:
-      - delay: 30s
-      - logger.log: "Lock timeout expired for Placa Mediana. Locking..."
-      - switch.turn_off: mediana_unlock_switch
+esp32_ble:
+  max_connections: 4
 
-  - id: lock_timeout_grande
-    mode: restart
-    then:
-      - delay: 30s
-      - logger.log: "Lock timeout expired for Placa Grande. Locking..."
-      - switch.turn_off: grande_unlock_switch
+bluetooth_proxy:
+  active: true
 
 esp32_ble_tracker:
+  scan_parameters:
+    active: true
 
 ble_client:
   - mac_address: ${induction_plate_mac}
@@ -248,25 +235,27 @@ number:
     max_value: 9
     step: 1
     lambda: |-
-      if (id(pequenya_locked)) return 0;
       return id(pequenya_confirmed_intensity);
     set_action:
       then:
         - if:
             condition:
               lambda: |-
-                return !id(pequenya_locked);
+                return !id(plates_locked) || (x <= id(pequenya_confirmed_intensity));
             then:
               - lambda: |-
                   id(pequenya_confirmed_intensity) = x;
                   id(intensity_pequenya).publish_state(x);
               - if:
                   condition:
-                    lambda: "return x == 0;"
+                    lambda: |-
+                      return (id(pequenya_confirmed_intensity) == 0) &&
+                             (id(mediana_confirmed_intensity) == 0) &&
+                             (id(grande_confirmed_intensity) == 0);
                   then:
-                    - script.execute: lock_timeout_pequenya
+                    - script.execute: lock_timeout
                   else:
-                    - script.stop: lock_timeout_pequenya
+                    - script.stop: lock_timeout
               - if:
                   condition:
                     binary_sensor.is_on: ble_authenticated
@@ -287,7 +276,7 @@ number:
                   level: WARN
                   format: "Cannot adjust intensity: Placa Pequenya is LOCKED."
               - lambda: |-
-                  id(intensity_pequenya).publish_state(0);
+                  id(intensity_pequenya).publish_state(id(pequenya_confirmed_intensity));
 
   - platform: template
     id: intensity_mediana
@@ -296,25 +285,27 @@ number:
     max_value: 9
     step: 1
     lambda: |-
-      if (id(mediana_locked)) return 0;
       return id(mediana_confirmed_intensity);
     set_action:
       then:
         - if:
             condition:
               lambda: |-
-                return !id(mediana_locked);
+                return !id(plates_locked) || (x <= id(mediana_confirmed_intensity));
             then:
               - lambda: |-
                   id(mediana_confirmed_intensity) = x;
                   id(intensity_mediana).publish_state(x);
               - if:
                   condition:
-                    lambda: "return x == 0;"
+                    lambda: |-
+                      return (id(pequenya_confirmed_intensity) == 0) &&
+                             (id(mediana_confirmed_intensity) == 0) &&
+                             (id(grande_confirmed_intensity) == 0);
                   then:
-                    - script.execute: lock_timeout_mediana
+                    - script.execute: lock_timeout
                   else:
-                    - script.stop: lock_timeout_mediana
+                    - script.stop: lock_timeout
               - if:
                   condition:
                     binary_sensor.is_on: ble_authenticated
@@ -335,7 +326,7 @@ number:
                   level: WARN
                   format: "Cannot adjust intensity: Placa Mediana is LOCKED."
               - lambda: |-
-                  id(intensity_mediana).publish_state(0);
+                  id(intensity_mediana).publish_state(id(mediana_confirmed_intensity));
 
   - platform: template
     id: intensity_grande
@@ -344,25 +335,27 @@ number:
     max_value: 9
     step: 1
     lambda: |-
-      if (id(grande_locked)) return 0;
       return id(grande_confirmed_intensity);
     set_action:
       then:
         - if:
             condition:
               lambda: |-
-                return !id(grande_locked);
+                return !id(plates_locked) || (x <= id(grande_confirmed_intensity));
             then:
               - lambda: |-
                   id(grande_confirmed_intensity) = x;
                   id(intensity_grande).publish_state(x);
               - if:
                   condition:
-                    lambda: "return x == 0;"
+                    lambda: |-
+                      return (id(pequenya_confirmed_intensity) == 0) &&
+                             (id(mediana_confirmed_intensity) == 0) &&
+                             (id(grande_confirmed_intensity) == 0);
                   then:
-                    - script.execute: lock_timeout_grande
+                    - script.execute: lock_timeout
                   else:
-                    - script.stop: lock_timeout_grande
+                    - script.stop: lock_timeout
               - if:
                   condition:
                     binary_sensor.is_on: ble_authenticated
@@ -383,122 +376,45 @@ number:
                   level: WARN
                   format: "Cannot adjust intensity: Placa Grande is LOCKED."
               - lambda: |-
-                  id(intensity_grande).publish_state(0);
+                  id(intensity_grande).publish_state(id(grande_confirmed_intensity));
 
 switch:
   - platform: template
-    name: "Pequenya Unlock"
-    id: pequenya_unlock_switch
-    icon: "mdi:lock-open"
+    name: "Plates Lock"
+    id: lock_switch
+    icon: "mdi:lock"
     lambda: |-
-      return !id(pequenya_locked);
+      return id(plates_locked);
     turn_on_action:
       then:
-        - script.stop: lock_timeout_pequenya
+        - script.stop: lock_timeout
         - lambda: |-
-            id(pequenya_locked) = false;
+            id(plates_locked) = true;
             id(pequenya_confirmed_intensity) = 0;
-            id(intensity_pequenya).publish_state(0);
-        - delay: 200ms
-        - lambda: |-
-            id(intensity_pequenya).update();
-        - script.execute: lock_timeout_pequenya
-        - if:
-            condition:
-              binary_sensor.is_on: ble_authenticated
-            then:
-              - ble_client.ble_write:
-                  id: induction_cooktop
-                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
-                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
-                  value: [0x00, 0x01]
-    turn_off_action:
-      then:
-        - script.stop: lock_timeout_pequenya
-        - lambda: |-
-            id(pequenya_locked) = true;
-            id(pequenya_confirmed_intensity) = 0;
-            id(intensity_pequenya).publish_state(NAN);
-        - delay: 200ms
-        - lambda: |-
-            id(intensity_pequenya).update();
-        - if:
-            condition:
-              binary_sensor.is_on: ble_authenticated
-            then:
-              - ble_client.ble_write:
-                  id: induction_cooktop
-                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
-                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
-                  value: [0x00, 0x01]
-
-  - platform: template
-    name: "Mediana Unlock"
-    id: mediana_unlock_switch
-    icon: "mdi:lock-open"
-    lambda: |-
-      return !id(mediana_locked);
-    turn_on_action:
-      then:
-        - script.stop: lock_timeout_mediana
-        - lambda: |-
-            id(mediana_locked) = false;
             id(mediana_confirmed_intensity) = 0;
-            id(intensity_mediana).publish_state(0);
-        - delay: 200ms
-        - lambda: |-
-            id(intensity_mediana).update();
-        - script.execute: lock_timeout_mediana
-        - if:
-            condition:
-              binary_sensor.is_on: ble_authenticated
-            then:
-              - ble_client.ble_write:
-                  id: induction_cooktop
-                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
-                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
-                  value: [0x00, 0x02]
-    turn_off_action:
-      then:
-        - script.stop: lock_timeout_mediana
-        - lambda: |-
-            id(mediana_locked) = true;
-            id(mediana_confirmed_intensity) = 0;
-            id(intensity_mediana).publish_state(NAN);
-        - delay: 200ms
-        - lambda: |-
-            id(intensity_mediana).update();
-        - if:
-            condition:
-              binary_sensor.is_on: ble_authenticated
-            then:
-              - ble_client.ble_write:
-                  id: induction_cooktop
-                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
-                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
-                  value: [0x00, 0x02]
-
-  - platform: template
-    name: "Grande Unlock"
-    id: grande_unlock_switch
-    icon: "mdi:lock-open"
-    lambda: |-
-      return !id(grande_locked);
-    turn_on_action:
-      then:
-        - script.stop: lock_timeout_grande
-        - lambda: |-
-            id(grande_locked) = false;
             id(grande_confirmed_intensity) = 0;
+            id(intensity_pequenya).publish_state(0);
+            id(intensity_mediana).publish_state(0);
             id(intensity_grande).publish_state(0);
         - delay: 200ms
         - lambda: |-
+            id(intensity_pequenya).update();
+            id(intensity_mediana).update();
             id(intensity_grande).update();
-        - script.execute: lock_timeout_grande
         - if:
             condition:
               binary_sensor.is_on: ble_authenticated
             then:
+              - ble_client.ble_write:
+                  id: induction_cooktop
+                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
+                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
+                  value: [0x00, 0x01]
+              - ble_client.ble_write:
+                  id: induction_cooktop
+                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
+                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
+                  value: [0x00, 0x02]
               - ble_client.ble_write:
                   id: induction_cooktop
                   service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
@@ -506,18 +422,35 @@ switch:
                   value: [0x00, 0x03]
     turn_off_action:
       then:
-        - script.stop: lock_timeout_grande
+        - script.stop: lock_timeout
         - lambda: |-
-            id(grande_locked) = true;
+            id(plates_locked) = false;
+            id(pequenya_confirmed_intensity) = 0;
+            id(mediana_confirmed_intensity) = 0;
             id(grande_confirmed_intensity) = 0;
-            id(intensity_grande).publish_state(NAN);
+            id(intensity_pequenya).publish_state(0);
+            id(intensity_mediana).publish_state(0);
+            id(intensity_grande).publish_state(0);
         - delay: 200ms
         - lambda: |-
+            id(intensity_pequenya).update();
+            id(intensity_mediana).update();
             id(intensity_grande).update();
+        - script.execute: lock_timeout
         - if:
             condition:
               binary_sensor.is_on: ble_authenticated
             then:
+              - ble_client.ble_write:
+                  id: induction_cooktop
+                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
+                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
+                  value: [0x00, 0x01]
+              - ble_client.ble_write:
+                  id: induction_cooktop
+                  service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'
+                  characteristic_uuid: '0000b002-0000-1000-8000-00805f9b34fb'
+                  value: [0x00, 0x02]
               - ble_client.ble_write:
                   id: induction_cooktop
                   service_uuid: '0000a00a-0000-1000-8000-00805f9b34fb'

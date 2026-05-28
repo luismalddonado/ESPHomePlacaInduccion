@@ -1,7 +1,7 @@
 import os
 import json
 
-base_dir = "/home/lgarrido/proyectosmios/ESPHomePlaca"
+base_dir = "/home/lgarrido/proyectosmios/ESPHomePlacaInduccion"
 
 specs = {
     "001-placas-induccion": {
@@ -59,6 +59,13 @@ specs = {
         "data_model": "- **Globals**: `pequenya_locked`, `mediana_locked`, `grande_locked` (bool)\n- **Entities**: Unlock switches. Both ON and OFF transitions reset intensity to 0.\n- **Scripts**: 30s auto-lock timers.",
         "contracts": "N/A - Internal logic.",
         "quickstart": "Toggle the Unlock switches in the dashboard before increasing intensity. Toggling a switch or leaving intensity at 0 for 30s immediately stops/locks the plate."
+    },
+    "011-ble-proxy": {
+        "summary": "Configure ESP32 BLE Stack and Enable Bluetooth Active Proxy in ESPHome to allow Home Assistant to utilize the device as an active Bluetooth antenna.",
+        "research": "Configure the `esp32_ble` component with `max_connections: 4` to handle concurrent `ble_client` and `bluetooth_proxy` connections. Configure `bluetooth_proxy` with `active: true`.",
+        "data_model": "N/A - Configures underlying BLE subsystem.",
+        "contracts": "- **BLE Connections**: `max_connections: 4` (3 slots for proxy + 1 slot for client)\n- **BLE Proxy**: `active: true`",
+        "quickstart": "No new physical entity is created in ESPHome, but the proxy service is automatically discovered by Home Assistant's Bluetooth integration."
     }
 }
 
